@@ -4,7 +4,7 @@ from pathlib import Path
 from PyQt5.QtGui import QPixmap, QPainter, QPainterPath
 from PyQt5.QtCore import QRect, Qt
 import requests
-import datetime
+from datetime import datetime
 import base64
 
 
@@ -152,6 +152,35 @@ class Formatter:
         return f"{size:.2f} {units[-1]}"
     
     @staticmethod
+    def format_date(value, fmt="%H:%M:%S %d/%m/%Y"):
+        """
+        Formata datas em string legível.
+        """
+        if value is None:
+            return "N/A"
+
+        try:
+            if isinstance(value, (int, float)):  
+                dt = datetime.fromtimestamp(value)
+            elif isinstance(value, datetime):  
+                dt = value
+            elif isinstance(value, str):  
+                try:
+                    dt = datetime.fromisoformat(value)
+                except ValueError:
+                    return value  
+            else:
+                return str(value)
+
+            return dt.strftime(fmt)
+
+        except Exception as e:
+            print(f"Erro ao formatar data: {value}")
+            print(f"Tipo recebido: {type(value)}")
+            return "N/A"
+
+    
+    @staticmethod
     def format_value(value, format_type):
         """
         Função genérica de formatação (compatibilidade com código legacy).
@@ -169,6 +198,8 @@ class Formatter:
             return Formatter.format_views(value)
         elif format_type == "size":
             return Formatter.format_file_size(value)
+        elif format_type == "date":
+            return Formatter.format_date(value) 
         else:
             return str(value)
 

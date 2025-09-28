@@ -1,193 +1,175 @@
-"""
-DialogWindow - Janela de diálogo com 3 tipos diferentes
-"""
-
 from PyQt5 import QtWidgets, uic
 from PyQt5.QtGui import QIcon
 from PyQt5.QtCore import QTimer, pyqtSignal, Qt
+import os
+import subprocess
+import platform
 
 
 class DialogWindow(QtWidgets.QDialog):
     """
-    Janela de diálogo versátil com 3 tipos:
-    1. INFO - Apenas informação com botão OK
-    2. CONFIRM - Confirmação com botões Sim/Não 
-    3. LOADING - Loading com barra de progresso
+    Janela de diálogo versátil com 4 tipos:
+    1. INFO       - Apenas informação com botão OK
+    2. CONFIRM    - Confirmação com botões Yes/No
+    3. LOADING    - Loading com barra de progresso
+    4. DIRECTORY  - Seleção de diretório (Ok/Open)
     """
-    
-    # Sinais para confirmação
-    confirmed = pyqtSignal()  # Emitido quando usuário clica "Sim"
-    cancelled = pyqtSignal()  # Emitido quando usuário clica "Não" ou cancela
-    
-    # Tipos de diálogo
+
+    # Sinais
+    confirmed = pyqtSignal()          # Emitido quando usuário confirma
+    cancelled = pyqtSignal()          # Emitido quando usuário cancela
+    directorySelected = pyqtSignal(str)  # Emitido quando usuário escolhe diretório
+
     TYPE_INFO = "info"
-    TYPE_CONFIRM = "confirm" 
+    TYPE_CONFIRM = "confirm"
     TYPE_LOADING = "loading"
-    
-    def __init__(self, message="", title="Dialog", parent=None, dialog_type=None):
+    TYPE_DIRECTORY = "directory"
+
+    def __init__(self, message="", title="Dialog", parent=None, dialog_type=None, dir_=None):
         super().__init__(parent)
-        
+
         uic.loadUi("./ui/dialog_Window.ui", self)
-        
-        # Determina tipo do diálogo
+
+        self.dir_ = dir_
+
+
         if dialog_type == self.TYPE_LOADING:
             self.dialog_type = self.TYPE_LOADING
         elif dialog_type == self.TYPE_CONFIRM:
             self.dialog_type = self.TYPE_CONFIRM
+        elif dialog_type == self.TYPE_DIRECTORY:
+            self.dialog_type = self.TYPE_DIRECTORY
         else:
             self.dialog_type = self.TYPE_INFO
-        
+
         self._setup_window(title)
         self._setup_dialog(message)
 
     def keyPressEvent(self, event):
-        """Ignora Esc no tipo LOADING, mantém comportamento normal para outros"""
         if self.dialog_type == self.TYPE_LOADING and event.key() == Qt.Key_Escape:
-            # Ignora Esc
             event.ignore()
         else:
             super().keyPressEvent(event)
-        
+
     def _setup_window(self, title):
-        """Configura janela básica"""
         self.setWindowTitle(title)
         self.setWindowIcon(QIcon("./assets/icons/logo.png"))
-    
+
     def _setup_dialog(self, message):
-        """Configura elementos baseado no tipo"""
         self.messageLbl.setText(message)
-        
+
         if self.dialog_type == self.TYPE_LOADING:
             self._setup_loading_dialog()
         elif self.dialog_type == self.TYPE_CONFIRM:
             self._setup_confirm_dialog()
-        else:  
+        elif self.dialog_type == self.TYPE_DIRECTORY:
+            self._setup_directory_dialog()
+        else:
             self._setup_info_dialog()
-    
+
     def _setup_info_dialog(self):
-        """Configura diálogo de informação - apenas OK"""
-        # Esconde elementos desnecessários
         self.progressBar.setVisible(False)
         self.cancelBtn.setVisible(False)
         self.confirmBtn.setVisible(False)
-        
-        # Mostra e configura botão OK
+
         self.okBtn.setVisible(True)
         self.okBtn.clicked.connect(self.accept)
-    
+
     def _setup_confirm_dialog(self):
-        """Configura diálogo de confirmação - Sim/Não"""
-        # Esconde elementos desnecessários
         self.progressBar.setVisible(False)
         self.okBtn.setVisible(False)
-        
-        # Configura botões Sim/Não
+
         self.confirmBtn.setText("Yes")
         self.confirmBtn.clicked.connect(self._on_confirmed)
         self.confirmBtn.setVisible(True)
-        
+
         self.cancelBtn.setText("No")
         self.cancelBtn.clicked.connect(self._on_cancelled)
         self.cancelBtn.setVisible(True)
-    
+
+    def _setup_directory_dialog(self):
+        self.progressBar.setVisible(False)
+        self.okBtn.setVisible(False)
+        self.messageLbl.setWordWrap(True)
+
+        self.confirmBtn.setText("Ok")
+        self.confirmBtn.clicked.connect(self._on_confirmed)
+        self.confirmBtn.setVisible(True)
+
+        self.cancelBtn.setText("Open")
+        self.cancelBtn.clicked.connect(lambda: self._on_open_directory(self.dir_))
+        self.cancelBtn.setVisible(True)
+
     def _setup_loading_dialog(self):
-        """Configura diálogo de loading - apenas barra de progresso"""
-        # Mostra barra de progresso
         self.progressBar.setVisible(True)
         self.progressBar.setValue(5)
-        
-        # Esconde todos os botões
+
         self.okBtn.setVisible(False)
         self.confirmBtn.setVisible(False)
         self.cancelBtn.setVisible(False)
-        self.setWindowFlag(Qt.WindowCloseButtonHint, False)  # remove o X de fechar
-        self.setWindowFlag(Qt.WindowMinimizeButtonHint, False)  #  remove minimizar
-        self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)  #  remove maximizar
-    
+
+        self.setWindowFlag(Qt.WindowCloseButtonHint, False)
+        self.setWindowFlag(Qt.WindowMinimizeButtonHint, False)
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint, False)
+        self.setWindowFlags(self.windowFlags())  
+
     def _on_confirmed(self):
-        """Callback quando usuário confirma"""
         self.confirmed.emit()
         self.accept()
-    
+
     def _on_cancelled(self):
-        """Callback quando usuário cancela"""
         self.cancelled.emit()
         self.reject()
-    
-    # Métodos thread-safe para atualização
+
+    def _on_open_directory(self, dir_):
+        """Abre o diretório no Explorer (ou equivalente)"""
+        # Verifica se o diretório existe
+        if not os.path.exists(dir_):
+            print("Diretório não existe")
+            return
+        
+        directory_to_open = os.path.dirname(dir_)
+
+        # Determina o comando para abrir o diretório com base no sistema operacional
+        system = platform.system()
+        if system == "Windows":
+            os.startfile(directory_to_open) 
+        elif system == "Darwin": 
+            subprocess.run(["open", directory_to_open])
+        else: 
+            subprocess.run(["xdg-open", directory_to_open])
+
+    # Métodos thread-safe
     def setProgress(self, value):
-        """Atualiza progresso (apenas para TYPE_LOADING)"""
         if self.dialog_type == self.TYPE_LOADING:
             QTimer.singleShot(0, lambda: self.progressBar.setValue(value))
-    
+
     def setMessage(self, message):
-        """Atualiza mensagem de forma thread-safe"""
         QTimer.singleShot(0, lambda: self.messageLbl.setText(message))
-    
+
     def setTitle(self, title):
-        """Atualiza título de forma thread-safe"""
         QTimer.singleShot(0, lambda: self.setWindowTitle(title))
-        
-    # Métodos estáticos para criação rápida
+
+    # Métodos estáticos
     @staticmethod
     def show_info(message, title="Information", parent=None):
-        """Cria e exibe diálogo de informação"""
         dialog = DialogWindow(message, title, parent, DialogWindow.TYPE_INFO)
         dialog.show()
         return dialog
-    
+
     @staticmethod
     def show_confirm(message, title="Confirmation", parent=None):
-        """Cria e exibe diálogo de confirmação"""
         dialog = DialogWindow(message, title, parent, DialogWindow.TYPE_CONFIRM)
-        return dialog  # Não mostra automaticamente para conectar sinais
-    
+        return dialog
+
     @staticmethod
     def show_loading(message="Please wait...", title="Loading", parent=None):
-        """Cria e exibe diálogo de loading"""
         dialog = DialogWindow(message, title, parent, DialogWindow.TYPE_LOADING)
         dialog.show()
         return dialog
 
-
-# ============================================================================
-# ELEMENTOS DA UI DISPONÍVEIS:
-# - self.okBtn: Botão OK (usado para TYPE_INFO)
-# - self.cancelBtn: Botão Cancel/No (usado para TYPE_CONFIRM) 
-# - self.confirmBtn: Botão Confirm/Yes (usado para TYPE_CONFIRM)
-# - self.progressBar: Barra de progresso (usado para TYPE_LOADING)
-# - self.messageLbl: Label da mensagem (usado por todos os tipos)
-# ============================================================================
-
-# ============================================================================
-# EXEMPLOS DE USO
-# ============================================================================
-
-# 1. TIPO INFO - Apenas informação (usa okBtn)
-# dialog = DialogWindow("File saved successfully!", "Success", parent, DialogWindow.TYPE_INFO)
-# dialog.show()
-# # OU usando método estático:
-# DialogWindow.show_info("File saved successfully!", "Success", parent)
-
-# 2. TIPO CONFIRM - Confirmação com Sim/Não (usa confirmBtn + cancelBtn)
-# dialog = DialogWindow("Delete this file?", "Confirmation", parent, DialogWindow.TYPE_CONFIRM)
-# dialog.confirmed.connect(lambda: print("User confirmed"))
-# dialog.cancelled.connect(lambda: print("User cancelled"))
-# dialog.exec_()
-# # OU usando método estático:
-# dialog = DialogWindow.show_confirm("Delete this file?", "Confirmation", parent)
-# dialog.confirmed.connect(on_confirmed_callback)
-# dialog.exec_()
-
-# 3. TIPO LOADING - Barra de progresso (usa progressBar, sem botões)
-# dialog = DialogWindow("Processing...", "Please Wait", parent, DialogWindow.TYPE_LOADING)
-# dialog.show()
-# # Atualizar progresso:
-# dialog.setProgress(50)
-# dialog.setMessage("Processing step 2...")
-# # OU usando método estático:
-# dialog = DialogWindow.show_loading("Processing...", "Please Wait", parent)
-
-# 4. COMPATIBILIDADE - Parâmetro loading=True (antigo)
-# dialog = DialogWindow("Loading...", "Wait", parent, loading=True)  # Funciona como TYPE_LOADING
+    @staticmethod
+    def show_directory(message="Select directory:", title="Directory", parent=None):
+        dialog = DialogWindow(message, title, parent, DialogWindow.TYPE_DIRECTORY)
+        return dialog
 

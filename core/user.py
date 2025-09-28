@@ -44,6 +44,7 @@ class User:
         self._init_stats()
         self._init_download_settings()
         self._init_ui_preferences()
+        self._init_system_preferences()
 
     def _init_user_profile(self):
         self.user_data_file.set_value("user_profile", {
@@ -100,6 +101,12 @@ class User:
             "remember_window_state": True,
             "show_thumbnails": True,
             "easy_download": False
+        })
+    
+    def _init_system_preferences(self):
+        self.user_data_file.set_value("system_preferences", {
+            "save_history": True,
+            "show_warnings": True
         })
 
 
@@ -295,11 +302,17 @@ class User:
                 "remember_window_state": remember_window_state,
                 "easy_download": easy_download
             })
-        elif type_ == "extrafunctions":
-            current.update({
-                "remember_window_state": remember_window_state,
-                "easy_download": easy_download
-            })
-
+    
         self.user_data_file.set_value("ui_preferences", current)
+
+    # System Preferences ==================================================================================
+    def update_system_preferences(self, save_history=None, show_warnings=None):
+        current = self.user_data_file.get_value("system_preferences", {})
+
+        current.update({
+            "save_history": save_history,
+            "show_warnings": show_warnings
+        })
+
+        self.user_data_file.set_value("system_preferences", current)
 

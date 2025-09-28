@@ -6,7 +6,8 @@ import requests
 from PyQt5.QtGui import QPixmap
 from yt_dlp import YoutubeDL
 from core.media_maker.ffmpeg_manager import FFmpegManager
-
+from yt_dlp import YoutubeDL
+import traceback
 
 class YtDlpDownloader:
     """
@@ -69,6 +70,11 @@ class YtDlpDownloader:
             streams_dict = {"video_only": [], "audio_only": []}
 
             for fmt in formats:
+                filesize = fmt.get('filesize')
+                # Pula se o tamanho for None ou menor ou igual a zero.
+                if not isinstance(filesize, int) or filesize <= 0:
+                    continue
+                
                 lang = fmt.get('language')
                 acodec = fmt.get('acodec', 'none')
                 vcodec = fmt.get('vcodec', 'none')
@@ -211,7 +217,7 @@ class YtDlpDownloader:
         output_path, 
         convert_to_mp3=False, 
         cover_image=None, 
-        callback=None
+        callback=None,
     ):
         """
         Faz download de um stream individual (áudio OU vídeo).
@@ -223,14 +229,13 @@ class YtDlpDownloader:
             if callback:
                 callback(msg, progress, time)
 
-        try:
-            
+        try:    
             report_status("Cheking...", 25, 0.6)
 
             if not video_info or not stream:
                 raise ValueError("Informações de vídeo ou stream não fornecidas")
 
-            format_id = stream.get('format_id') or stream.get('itag')
+            format_id = stream.get('itag') or stream.get('format_id')
 
             if not format_id:
                 raise ValueError("ID do formato não encontrado")
@@ -304,7 +309,10 @@ class YtDlpDownloader:
 
         except Exception as e:
             report_status("error", {"error": str(e)})
-            raise Exception(f"Erro no download: {str(e)}")
+            print(f"Erro no download audio: {e}")
+            traceback.print_exc()
+            
+            raise Exception(f"Erro no download audio: {str(e)}")
 
     @staticmethod
     def download_video_with_audio(video_info, video_stream, audio_stream, output_path, callback=None):

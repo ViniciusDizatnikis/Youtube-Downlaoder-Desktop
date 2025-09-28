@@ -19,51 +19,48 @@ class VideoSearchWorker(QThread):
     error_occurred = pyqtSignal(str)    # Mensagem de erro
     url_warning = pyqtSignal(str)       # Mensagem de URL inválida
 
-    def __init__(self, url):
+    def __init__(self, url, type_="video"):
         super().__init__()
         self.url = url
+        self.type_ = type_
         self._cancelled = False
 
     def run(self):
         """Executa busca em segundo plano"""
         # Tira a Playlist da URL
-        if "https://www.youtube.com/" in self.url:
-            match = re.search(r'https://www\.youtube\.com/watch\?v=([\w-]+)', self.url)
+        if self.type_ == "video":
+            if "https://www.youtube.com/" in self.url:
+                match = re.search(r'https://www\.youtube\.com/watch\?v=([\w-]+)', self.url)
 
-            if match:
-                video_id = match.group(1)
+                if match:
+                    video_id = match.group(1)
 
-                self.url = f"https://www.youtube.com/watch?v={video_id}"
-            else:
-                self.url_warning.emit("YouTube URL not found in pasted text.")
-                return
+                    self.url = f"https://www.youtube.com/watch?v={video_id}"
+                else:
+                    self.url_warning.emit("YouTube URL not found in pasted text.")
+                    return
 
         try:
             if self._cancelled:
                 return
             
-            self.progress_updated.emit("🔍 Extraindo informações do vídeo...")
-            
             # Busca informações básicas
             info = get_video_info(self.url)
             
             if not info:
-                self.error_occurred.emit("URL inválida ou vídeo não encontrado")
+                self.error_occurred.emit("Invalid URL or video not found")
+                print(self.url)
                 return
                 
             if self._cancelled:
                 return
                 
-            self.progress_updated.emit("🎵 Analisando streams disponíveis...")
-            
             # Extrai streams
             streams = get_all_streams_json_from_yt(info)
             
             if self._cancelled:
                 return
                 
-            self.progress_updated.emit("✅ Concluído!")
-            
             # Emite resultado
             self.finished.emit(info, streams)
             

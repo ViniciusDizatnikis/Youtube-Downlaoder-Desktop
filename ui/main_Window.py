@@ -1,8 +1,9 @@
 #Modulos do Python
-from PyQt5 import uic, QtWidgets
+from PyQt5 import uic, QtWidgets, QtCore, QtGui
 from PyQt5.QtWidgets import QMainWindow, QHeaderView, QPushButton, QApplication, QFileDialog, QDesktopWidget, QAbstractItemView, QWidget, QHBoxLayout, QShortcut
 from PyQt5.QtCore import Qt, QTimer, QPropertyAnimation, QEasingCurve
 from PyQt5.QtGui import QIcon, QKeySequence, QPixmap
+
 
 import re
 import os
@@ -20,12 +21,14 @@ from core.worker.yt_dlp_worker import YtDlpDownloadWorker
 # Interface
 from ui.dialog_window import DialogWindow
 from ui.photo_user_window import PhotoUserWindow
+from ui.history_item import HistoryItem
 
 # Utilitarios
 from core.utils import get_icons , format_value
 
 # Usuario
 from core.user import User
+from core.history import HistoryManager
 
 
 
@@ -38,8 +41,10 @@ class MainWindow(QMainWindow):
         super(MainWindow, self).__init__()
         # icones e informações do usuario
         self.icons = get_icons()
-        self.user = User()     
+        self.user = User()   
+        self.history_manager = HistoryManager()
         self.ui_prefs = self.user.user_data_file.ui_preferences
+        self.system_preferences = self.user.user_data_file.system_preferences
 
         # Preparar a janela
         self.ui = uic.loadUi("./ui/main_Window.ui", self)
@@ -50,6 +55,8 @@ class MainWindow(QMainWindow):
         self.current_streams = None  
         self.current_video_info = None
         self.current_thumbnail = None
+        self.history_cache = None
+        self.url = None
         
         ## Downloads  
         self.active_downloads = []
@@ -75,6 +82,8 @@ class MainWindow(QMainWindow):
         self._config_tables()
         self.initSettings()
 
+
+
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_F11:
             if self.isFullScreen():
@@ -94,7 +103,7 @@ class MainWindow(QMainWindow):
 
 
         
-        # salva no .json do usuario
+        # salva no .json do usuario ui Preferences
         self.user.update_ui_preferences(current_size, current_pos, self.isFullScreen(), self.isMaximized(), self.settingsValue("rememberstate"), self.settingsValue("easydownload"))
 
         # Cancela os processos que tão em segundo plano
@@ -103,21 +112,21 @@ class MainWindow(QMainWindow):
         
 
         if self.search_worker and self.search_worker.isRunning():
-            self.search_worker.cancel()
+            self.search_worker.quit()
             self.search_worker.wait(1000)
 
         if self.thumbnail_worker and self.thumbnail_worker.isRunning():
-            self.thumbnail_worker.cancel()
+            self.thumbnail_worker.quit()
             self.thumbnail_worker.wait(1000)
         
 
         if self.photo_worker and self.photo_worker.isRunning():
-            self.photo_worker.cancel()
+            self.photo_worker.quit()
             self.photo_worker.wait(1000)
 
 
         for worker in self.active_downloads:
-            worker.cancel()
+            worker.quit()
             worker.wait(1000)  
 
         event.accept()  
@@ -136,9 +145,6 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon("./assets/icons/logo.png"))
         self.minimumSize = (800, 600)
         
-        # puxando dados da ultima sessão
-        self.ui_prefs = self.user.user_data_file.ui_preferences
-
         if self.ui_prefs.get("remember_window_state", False) == False:
             return
         
@@ -252,6 +258,8 @@ class MainWindow(QMainWindow):
     def initSettings(self):
         self.rememberStateCB.setChecked(self.ui_prefs.get("remember_window_state", False))
         self.easyDownloadCB.setChecked(self.ui_prefs.get("easy_download", False)) 
+        self.showMessagesCB.setChecked(self.system_preferences.get("show_warnings", False))
+        self.saveHistoryCB.setChecked(self.system_preferences.get("save_history", False))
 
         self.usernameLD.setPlaceholderText(self.user.user_data_file.user_profile["username"])
         self.directoryLE.setPlaceholderText(self.user.user_data_file.download_settings["download_path"])
@@ -261,6 +269,10 @@ class MainWindow(QMainWindow):
             return self.easyDownloadCB.isChecked()
         elif value == "rememberstate":
             return self.rememberStateCB.isChecked()
+        elif value == "savehistory":
+            return self.saveHistoryCB.isChecked()
+        elif value == "showwarnings":
+            return self.showMessagesCB.isChecked()
 
         return None
     
@@ -271,6 +283,72 @@ class MainWindow(QMainWindow):
         else:
             self.easyDownloadArea.setVisible(False)
             self.downloadTable.setVisible(True)
+        
+    def update_system_preferences(self):
+        # salva no .json do usuario system preference
+        self.user.update_system_preferences(save_history=self.settingsValue("savehistory"), show_warnings=self.settingsValue("showwarnings"))
+        # atualizar o .json em cache
+        self.system_preferences = self.user.user_data_file.system_preferences
+
+
+    def load_history(self):
+
+        self.historyCountLbl.setText(f"Research Already Done: {self.history_manager.get_history_count()}")
+
+        container = self.ui.historyPageContainer  
+        layout = container.layout()
+
+        if layout is None:
+            layout = QtWidgets.QVBoxLayout(container)
+            layout.setContentsMargins(9, 9, 9, 9)
+            layout.setSpacing(10)
+            container.setLayout(layout)
+
+        # Limpa widgets antigos
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        # Pega histórico
+        history_items = self.history_manager.get_history()
+
+        if history_items == []:
+            empty_label = QtWidgets.QLabel("History is empty, nothing here.", container)
+            empty_label.setAlignment(QtCore.Qt.AlignCenter)
+
+            font = QtGui.QFont()
+            font.setFamily("Segoe UI")
+            font.setPointSize(20)
+            font.setBold(True)
+            font.setItalic(True)
+            font.setKerning(True)
+
+            empty_label.setFont(font)
+
+            layout.addWidget(empty_label)
+            return
+
+
+        # Inverte a ordem (último item primeiro)
+        history_items = history_items[::-1]
+
+        # Adiciona novos HistoryItems 
+        for item_data in history_items:
+            widget = HistoryItem(item_data, container)
+
+            # Faz o widget ocupar toda a largura
+            widget.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+            layout.addWidget(widget)
+
+            
+        layout.addStretch()
+
+
+
+
+
         
 
 
@@ -284,8 +362,10 @@ class MainWindow(QMainWindow):
         """Remove a foto de perfil do usuário, GUI e .json"""
 
         if self.user.user_data_file.user_profile["user_photo_profile"] != "":
-            dialog = DialogWindow(parent=self, message="Photo Removed")
-            dialog.exec_()
+            if self.system_preferences.get("show_warnings", True):
+                dialog = DialogWindow(parent=self, message="Photo Removed")
+                dialog.exec_()
+            
             QApplication.processEvents() 
             self.user.remove_user_photo()
 
@@ -334,7 +414,7 @@ class MainWindow(QMainWindow):
             return
 
         if self.photo_worker and self.photo_worker.isRunning():
-            self.photo_worker.cancel()
+            self.photo_worker.quit()
             self.photo_worker.wait()
 
         self.photo_worker = ChangeNewPhotoWorker(
@@ -376,8 +456,10 @@ class MainWindow(QMainWindow):
                 self.usernameLD.setText("")
                 self.headerUsername.setText(self.user.get_username())
 
-                dialog = DialogWindow(parent=self, message="Username Updated", title="Info", dialog_type="info")
-                dialog.exec_()
+
+                if self.system_preferences.get("show_warnings", True):
+                    dialog = DialogWindow(parent=self, message="Username Updated", title="Info", dialog_type="info")
+                    dialog.exec_()
 
 
 
@@ -390,11 +472,27 @@ class MainWindow(QMainWindow):
         )
         
         if directory_path:  
-            settings = self.user.user_data_file.download_settings.copy()
-            settings["download_path"] = directory_path
-            self.user.user_data_file.download_settings = settings
-            
+            self.user.set_download_directory(directory_path)
             self.directoryLE.setPlaceholderText(directory_path)
+            if self.system_preferences.get("show_warnings", True):
+                dialog = DialogWindow(parent=self, message="Directory Updated", title="Info", dialog_type="info")
+                dialog.exec_()
+
+
+    def clear_history(self):
+        """Limpa histórico"""
+
+        if self.history_manager.get_history() == []:
+            dialog = DialogWindow(parent=self, message="History is already empty", title="Info", dialog_type="info")
+            dialog.exec_()
+            return
+        
+        self.history_manager.clear_history()
+        self.load_history()
+    
+        if self.system_preferences.get("show_warnings", True):
+            success_dialog = DialogWindow(parent=self, message="History Cleared", title="Success", dialog_type="info")
+            success_dialog.exec_()
 
 
     # ----------------------------------------------------------------------------------------------------------------------------------------
@@ -404,70 +502,83 @@ class MainWindow(QMainWindow):
 
     def _connect_buttons(self):
         """Conecta os botões às suas funções"""
-        # Download Area
-        self.clearDownloadArea.clicked.connect(self._clear_video_info)
         
         # Captura de comandos
         shortcut = QShortcut(QKeySequence("Ctrl+Return"), self)
         shortcut.activated.connect(self.searchVideo)
+        
+        
+        self.userIcon.mousePressEvent = lambda event: (
+            self.show_window_photo_user() if event.button() == Qt.LeftButton else None
+        )
+        
+        # Download Area ========================================================================================================
+        self.videoAreaBtn.clicked.connect(
+            lambda: self._navigate_to_page(self.downloadVideoArea, self.videoAreaBtn)
+        )
+
+        self.searchBtn.clicked.connect(self.searchVideo)
+        self.clearDownloadArea.clicked.connect(self._clear_video_info)
+        
 
         # Easy Download
         self.downloadAudioEasyBtn.clicked.connect(
-            lambda: self.download_audio(self.current_streams["audio_only"][0])
-            if self.current_streams and "audio_only" in self.current_streams and self.current_streams["audio_only"]
-            else None
+            lambda: self.download_audio(easy_download=True)
         )
 
         self.downloadVideoEasyBtn.clicked.connect(
-            lambda: self.download_video_with_audio(self.current_streams["video_only"][0])
-            if self.current_streams and "video_only" in self.current_streams and self.current_streams["video_only"]
-            else None
+            lambda: self.download_video_with_audio(easy_download=True)
         )
         
         self.downloadThumbnailEasyBtn.clicked.connect(self.save_thumbnail)
 
+        # ========================================================================================================================
 
-        # Configurações
-        self.easyDownloadCB.toggled.connect(self.update_gui)
-        
-        # Menu principal
-        self.selectButton(self.videoAreaBtn)
-        self.menuBtn.clicked.connect(self.toggleLeftMenu)
 
-        self.searchBtn.clicked.connect(self.searchVideo)
-
-       
-        # Conectar ações aos botões
-        self.videoAreaBtn.clicked.connect(
-            lambda: self._navigate_to_page(self.downloadVideoArea, self.videoAreaBtn)
-        )
-        self.historyBtn.clicked.connect(
-            lambda: self._navigate_to_page(self.historyPage, self.historyBtn)
-        )
-
+        # Configurações ==========================================================================================================
         self.settingsBtn.clicked.connect(
             lambda: self._navigate_to_settings()
         )
-        
+    
+        self.easyDownloadCB.clicked.connect(self.update_gui)
+        self.showMessagesCB.clicked.connect(self.update_system_preferences)
+        self.saveHistoryCB.clicked.connect(self.update_system_preferences)
 
-
-        # Botões sem página por enquanto
-        self.reportBtn.clicked.connect(lambda: self.selectButton(self.reportBtn))
-        self.helpBtn.clicked.connect(lambda: self.selectButton(self.helpBtn))
-        self.aboutBtn.clicked.connect(lambda: self.selectButton(self.aboutBtn))
-        
-
-        # Eventos do usuário
         self.changeUrlPhotoUserBtn.clicked.connect(self.updateUserPhotoUrl)
         self.changeUsername.clicked.connect(self.change_Username)
         self.changePhotoBtn.clicked.connect(self.updateUserPhoto)
         self.removePhotoBtn.clicked.connect(self.removeUserPhoto)
         self.changeDirectory.clicked.connect(self.change_Directory)
         self.saveImageBtn.clicked.connect(self.save_thumbnail)
+        
+        # ========================================================================================================================
 
-        self.userIcon.mousePressEvent = lambda event: (
-            self.show_window_photo_user() if event.button() == Qt.LeftButton else None
+        # Menu Lateral =========================================================================================================
+        self.selectButton(self.videoAreaBtn)
+        self.menuBtn.clicked.connect(self.toggleLeftMenu)
+        # =======================================================================================================================
+       
+        # histórico ========================================================================================================
+        self.historyBtn.clicked.connect(
+            lambda: self._navigate_to_page(self.historyPage, self.historyBtn)
         )
+
+        self.historyBtn.clicked.connect(
+            lambda: self.load_history()
+        )
+
+        self.clearHistoryBtn.clicked.connect(
+            lambda: self.clear_history()
+        )
+
+        # ===================================================================================================================
+        
+
+        # Botões sem página por enquanto
+        self.reportBtn.clicked.connect(lambda: self.selectButton(self.reportBtn))
+        self.helpBtn.clicked.connect(lambda: self.selectButton(self.helpBtn))
+        self.aboutBtn.clicked.connect(lambda: self.selectButton(self.aboutBtn))
+
         
 
 
@@ -577,6 +688,11 @@ class MainWindow(QMainWindow):
     def _clear_video_info(self):
         if not self.current_video_info and not self.current_streams:
             return
+        
+        self.current_streams = None  
+        self.current_video_info = None
+        self.current_thumbnail = None
+        self.history_cache = None
         
         self.videoTitle.setText("Title Video")
         self.videoAuthor.setText("Author Name")
@@ -806,6 +922,11 @@ class MainWindow(QMainWindow):
 
 
     # BUSCA DE VÍDEOS ---------------------------------------------------------------------------------------------------------------
+    
+    def _save_search_history(self, video_info):
+        """Salva o vídeo buscado no histórico"""
+        if self.system_preferences.get("save_history", False):
+            self.history_cache = self.history_manager.add_to_history(video_info, self.url)
 
 
     def searchVideo(self):
@@ -813,7 +934,9 @@ class MainWindow(QMainWindow):
 
         # Pegando a url e limpando campo
         url = self.searchInput.text().strip()
+        self.url = url
         self.searchInput.setText("")
+        
 
         
         if self.search_worker:
@@ -826,11 +949,11 @@ class MainWindow(QMainWindow):
 
         # Cancela busca anterior se ainda estiver rodando
         if self.search_worker and self.search_worker.isRunning():
-            self.search_worker.cancel()
+            self.search_worker.quit()
             self.search_worker.wait()
         
         # Cria worker thread para busca
-        self.search_worker = VideoSearchWorker(url)
+        self.search_worker = VideoSearchWorker(url, "video")
         
         # Inicia animação no warning message
         self._start_search_animation()
@@ -851,7 +974,11 @@ class MainWindow(QMainWindow):
         try:
             # Atualiza cache
             self.current_video_info = info
-            self.current_streams = streams
+            self.current_streams = streams  
+            
+            # Salva no histórico
+            self._save_search_history(video_info=info)
+ 
 
             # habilita o clear video info
             self.clearDownloadArea.setEnabled(True)
@@ -886,6 +1013,16 @@ class MainWindow(QMainWindow):
             self.warningMessage(message="Video found successfully!", color="green", time=3000)
             
         except Exception as e:
+            print(e)
+
+            # Tira o search_worker
+            self.search_worker.quit()
+            self.search_worker = None
+
+            # Para animação
+            self._stop_search_animation()
+            self.enable_search_button()
+
             dialog_window = DialogWindow(
                 message=str(e),
                 title="Error",
@@ -913,7 +1050,7 @@ class MainWindow(QMainWindow):
         dialog_window.exec_()
 
     def _on_url_warning(self, message):
-        self.search_worker.cancel()
+        self.search_worker.quit()
         self.search_worker = None
 
         # Para animação
@@ -960,12 +1097,7 @@ class MainWindow(QMainWindow):
         )
 
         if self.current_thumbnail.save(default_path):
-            dialog_window = DialogWindow(
-                message="Thumbnail saved successfully",
-                title="Info",
-                parent=self,
-                dialog_type="info"
-            )
+            dialog_window = DialogWindow(parent=self, message=f"Audio Downloaded Successfully!\n{default_path}", dialog_type="directory", dir_=default_path)
         else:
             dialog_window = DialogWindow(
                 message="Unable to save thumbnail",
@@ -981,8 +1113,12 @@ class MainWindow(QMainWindow):
 
     ## Serviço de Audio ====================================================================================================================
 
-    def download_audio(self, stream):
+    def download_audio(self, stream=None, easy_download=False):
         """Baixa um arquivo de áudio usando threading"""
+
+        if easy_download:
+            if self.current_video_info and self.current_streams:
+                stream = self.current_streams["audio_only"][0]
 
         if not stream or not self.current_video_info:
             dialog_window = DialogWindow(
@@ -993,13 +1129,14 @@ class MainWindow(QMainWindow):
             )
             dialog_window.exec_()
             return
+        
 
         # worker para Baixar em Segundo plano
         worker = YtDlpDownloadWorker(
             video_info=self.current_video_info,
             download_type="audio",
             stream=stream,
-            user=self.user
+            user=self.user,
         )
         
         
@@ -1023,8 +1160,12 @@ class MainWindow(QMainWindow):
 
     ## Serviço de Vídeo + Áudio ================================================================================================================
 
-    def download_video_with_audio(self, video_stream):
+    def download_video_with_audio(self, video_stream=None, easy_download=False):
         """Baixa vídeo com áudio usando threading (combina automaticamente)"""
+
+        if easy_download:
+            if self.current_video_info and self.current_streams:
+                video_stream = self.current_streams["video_only"][0]
         
         if not video_stream or not self.current_video_info:
             dialog_window = DialogWindow(
@@ -1036,7 +1177,7 @@ class MainWindow(QMainWindow):
             dialog_window.exec_()
             return
         
-        
+
         # Encontra o melhor áudio disponível
         audio_stream = self._find_best_audio_stream()
 
@@ -1092,7 +1233,7 @@ class MainWindow(QMainWindow):
             return None
         
         # Pega o ultimo audio da lista (melhor qualidade)
-        return self.current_streams["audio_only"][len(self.current_streams["audio_only"]) - 2]
+        return self.current_streams["audio_only"][0]
 
 # ----------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -1117,8 +1258,9 @@ class MainWindow(QMainWindow):
             # Atualiza a foto na interface
             self.userIcon.setPixmap(result_pixmap)
 
-            success_dialog = DialogWindow(parent=self, message="Photo updated successfully!", title="Warning", dialog_type="info")
-            success_dialog.exec_()
+            if self.system_preferences.get("show_warnings", True):
+                success_dialog = DialogWindow(parent=self, message="Photo updated successfully!", title="Warning", dialog_type="info")
+                success_dialog.exec_()
             
         except Exception as e:
             error_dialog = DialogWindow(parent=self, message=e, title="Error", dialog_type="info")
@@ -1133,7 +1275,7 @@ class MainWindow(QMainWindow):
 
         # Apaga o worker
         if self.photo_worker and self.photo_worker.isRunning():
-            self.photo_worker.cancel()
+            self.photo_worker.quit()
             self.photo_worker.wait()
             
         # fecha o dialogo e mostra mensagem de erro
@@ -1168,7 +1310,7 @@ class MainWindow(QMainWindow):
             self.active_downloads.remove(self.sender())
         
         # Mostra sucesso
-        success_dialog = DialogWindow(parent=self, message=f"Audio Downloaded Successfully!\n{file_path}")
+        success_dialog = DialogWindow(parent=self, message=f"Audio Downloaded Successfully!\n{file_path}", dialog_type="directory", dir_=file_path)
         success_dialog.exec_()
     
     
@@ -1189,7 +1331,7 @@ class MainWindow(QMainWindow):
         self.user.update_download_stats("video", total_size)
         
         # Mostra sucesso
-        success_dialog = DialogWindow(parent=self, message=f"Video Downloaded Successfully!\n{file_path}")
+        success_dialog = DialogWindow(parent=self, message=f"Audio Downloaded Successfully!\n{file_path}", dialog_type="directory", dir_=file_path)
         success_dialog.exec_()
 
 

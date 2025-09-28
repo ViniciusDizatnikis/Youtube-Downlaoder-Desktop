@@ -52,7 +52,7 @@ class YtDlpDownloadWorker(QThread):
                     self.stream,
                     self.output_path,
                     convert_to_mp3=convert,
-                    callback=self.status_callback   
+                    callback=self.status_callback,    
                 )
 
             elif self.download_type == "video_with_audio":
