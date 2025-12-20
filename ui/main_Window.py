@@ -1202,6 +1202,7 @@ class MainWindow(QMainWindow):
             # Atualiza cache
             self.current_video_info = info
             self.current_streams = streams
+            
 
             # Salva no histórico
             self._save_search_history(video_info=info)

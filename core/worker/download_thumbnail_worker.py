@@ -1,6 +1,6 @@
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtGui import QPixmap
-from core.media_maker.yt_dlp_downloader import YtDlpDownloader
+from core.yt_dlp.VideoThumbnail import ThumbnailDownloader
 
 
 class DownloadThumbnailWorker(QThread):
@@ -15,7 +15,6 @@ class DownloadThumbnailWorker(QThread):
     def __init__(self, url):
         super().__init__()
         self.url = url
-        self.yt_dlp = YtDlpDownloader()
         self._cancelled = False
 
 
@@ -26,7 +25,7 @@ class DownloadThumbnailWorker(QThread):
 
             self.progress_updated.emit(0, "Baixando thumbnail...")
 
-            result_pixmap = self.yt_dlp.download_thumbnail(url=self.url)
+            result_pixmap = ThumbnailDownloader.download_thumbnail(url=self.url)
 
             if self._cancelled:
                 return

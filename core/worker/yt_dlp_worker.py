@@ -1,5 +1,6 @@
 from PyQt5.QtCore import QThread, pyqtSignal
-from core.media_maker.yt_dlp_downloader import YtDlpDownloader
+from core.yt_dlp.VideoDownloader_Video import VideoDownloader_Video
+from core.yt_dlp.VideoDownloader_Audio import VideoDownloader_Audio
 import time
 import os
 
@@ -53,7 +54,7 @@ class YtDlpDownloadWorker(QThread):
                 
                 self.status_callback("Getting information from Audio...", 20, 0.8)
 
-                file_path = YtDlpDownloader.download_audio(
+                file_path = VideoDownloader_Audio.download_audio(
                     self.video_info,
                     self.stream,
                     self.output_path,
@@ -65,7 +66,7 @@ class YtDlpDownloadWorker(QThread):
                 
                 self.status_callback("Getting information from Video...", 20, 0.8)
 
-                file_path = YtDlpDownloader.download_video_with_audio(
+                file_path = VideoDownloader_Video.download_video_with_audio(
                     self.video_info,
                     self.video_stream,
                     self.audio_stream,
