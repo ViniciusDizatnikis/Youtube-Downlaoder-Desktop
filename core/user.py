@@ -87,6 +87,7 @@ class User:
             "default_quality": "",
             "default_format": "",
             "download_path": default_path,
+            "pendrive_path": "",
             "create_subfolders": True
         })
 
@@ -106,7 +107,8 @@ class User:
     def _init_system_preferences(self):
         self.user_data_file.set_value("system_preferences", {
             "save_history": True,
-            "show_warnings": True
+            "show_warnings": True,
+            "askOnUSBConnect": True
         })
 
 
@@ -275,6 +277,27 @@ class User:
             return os.path.expanduser("~")
 
 
+    def set_directory_pendrive(self, directory):
+        settings = self.user_data_file.get_value("download_settings", {})
+
+        settings["pendrive_path"] = directory
+
+        self.user_data_file.set_value("download_settings", settings)
+        
+        
+    def get_directory_pendrive(self):
+        try:
+            directory = self.user_data_file.get_value("download_settings", {}).get("pendrive_path", "")
+
+            if directory and os.path.exists(directory):
+                return directory
+            else:
+                return "" 
+
+
+        except Exception:
+            return ""
+
     # Stats ===========================================================================================
 
     def update_download_stats(self, type, size):
@@ -306,12 +329,13 @@ class User:
         self.user_data_file.set_value("ui_preferences", current)
 
     # System Preferences ==================================================================================
-    def update_system_preferences(self, save_history=None, show_warnings=None):
+    def update_system_preferences(self, save_history=None, show_warnings=None, askOnUSBConnect=None):
         current = self.user_data_file.get_value("system_preferences", {})
 
         current.update({
             "save_history": save_history,
-            "show_warnings": show_warnings
+            "show_warnings": show_warnings,
+            "askOnUSBConnect": askOnUSBConnect
         })
 
         self.user_data_file.set_value("system_preferences", current)

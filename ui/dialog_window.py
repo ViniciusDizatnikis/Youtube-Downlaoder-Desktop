@@ -18,7 +18,6 @@ class DialogWindow(QtWidgets.QDialog):
     # Sinais
     confirmed = pyqtSignal()          # Emitido quando usuário confirma
     cancelled = pyqtSignal()          # Emitido quando usuário cancela
-    directorySelected = pyqtSignal(str)  # Emitido quando usuário escolhe diretório
 
     TYPE_INFO = "info"
     TYPE_CONFIRM = "confirm"
@@ -125,9 +124,13 @@ class DialogWindow(QtWidgets.QDialog):
         """Abre o diretório no Explorer (ou equivalente)"""
         # Verifica se o diretório existe
         if not os.path.exists(dir_):
-            print("Diretório não existe")
+            self._setup_directory_dialog()
+            self.messageLbl.setText("Directoory not found.")
+            self.setWindowTitle("error")
+            self.cancelBtn.setVisible(False)
             return
         
+        self.accept()
         directory_to_open = os.path.dirname(dir_)
 
         # Determina o comando para abrir o diretório com base no sistema operacional

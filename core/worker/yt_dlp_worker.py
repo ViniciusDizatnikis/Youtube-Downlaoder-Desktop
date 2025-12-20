@@ -1,6 +1,7 @@
 from PyQt5.QtCore import QThread, pyqtSignal
 from core.media_maker.yt_dlp_downloader import YtDlpDownloader
 import time
+import os
 
 
 class YtDlpDownloadWorker(QThread):
@@ -23,7 +24,12 @@ class YtDlpDownloadWorker(QThread):
 
         # do user
         self.user = user
-        self.output_path = self.user.get_download_directory()
+        
+        directory_path = self.user.get_directory_pendrive()
+        if not directory_path or not os.path.exists(directory_path):
+            directory_path = self.user.get_download_directory()
+        
+        self.output_path = directory_path
 
 
     def status_callback(self, msg: str, progress: int, delay: float = None):
