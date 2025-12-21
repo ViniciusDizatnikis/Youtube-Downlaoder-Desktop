@@ -1,6 +1,6 @@
 from PyQt5.QtWidgets import QApplication
 import sys
-from ui.main_Window import MainWindow
+from core.Main.main_Window import MainWindow
 
 
 

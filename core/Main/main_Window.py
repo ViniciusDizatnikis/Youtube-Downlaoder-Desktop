@@ -31,9 +31,9 @@ from core.worker.video_search_worker import VideoSearchWorker
 from core.worker.yt_dlp_worker import YtDlpDownloadWorker
 
 # Interface
-from ui.dialog_window import DialogWindow
-from ui.photo_user_window import PhotoUserWindow
-from ui.history_item import HistoryItem
+from core.Main.dialog_window import DialogWindow
+from core.Main.photo_user_window import PhotoUserWindow
+from core.Main.history_item import HistoryItem
 
 # Utilitarios
 from core.utils import get_icons, format_value
